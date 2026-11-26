@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 
 # Скрипт 2: ИНВЕНТАРЬ И ОСТАТКИ (sync_inventory.py)
-# С умным поиском по названию, поддержкой СЕРТИФИКАТОВ и НОВОГО ГОДА
+# Поддержка всех подкатегорий "Декор" (включая Полиграфию), СЕРТИФИКАТОВ и НОВОГО ГОДА
 
 import base64
 import io
@@ -25,25 +25,57 @@ IMAGE_MAX_SIDE = 1200
 IMAGE_JPEG_QUALITY = 85
 
 # Фиксированный остаток для всех рецептов (авторских букетов)
-FIXED_RECIPE_QTY = 50.0 
+FIXED_RECIPE_QTY = 50.0
 
 BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 
-# ДОБАВЛЕНА КАТЕГОРИЯ "НОВЫЙ ГОД"
+# Точное соответствие названий категорий из Posiflora -> внутренний ключ
+EXACT_PF_CATEGORIES = {
+    "новый год": "new_year",
+    "подарочный сертификат": "certificate",
+    "сертификаты": "certificate",
+    "авторские букеты": "author",
+    "вазы": "vase",
+    "игрушки": "toy",
+    "подарочные коробки": "gift_box",
+    "подсвечники": "candlestick",
+    "полиграфия": "polygraphy",
+    "свечи": "candle",
+    "цветы": "flower",
+    "шары": "balloon",
+}
+
+# Целевые папки в МоемСкладе: (точное имя папки, часть пути родительской папки)
+MS_TARGET_FOLDERS = {
+    "new_year": ("Новый год", "каталог"),
+    "certificate": ("Подарочный сертификат", "каталог"),
+    "author": ("Авторские букеты", "каталог"),
+    "vase": ("Вазы", "декор"),
+    "toy": ("Игрушки", "декор"),
+    "gift_box": ("Подарочные коробки", "декор"),
+    "candlestick": ("Подсвечники", "декор"),
+    "polygraphy": ("Полиграфия", "декор"),
+    "candle": ("Свечи", "декор"),
+    "flower": ("Цветы", "каталог"),
+    "balloon": ("Шары", "каталог"),
+}
+
+# Ключевые слова для резервного определения категории (если в Posiflora категория не совпала точно)
 MS_FOLDER_KEYWORDS = {
     "new_year": ["новый год", "новогод", "елка", "ель", "рождеств"],
     "certificate": ["подарочный сертификат", "сертификаты", "сертификат"],
-    "author": ["авторские букеты", "рецепты"], 
+    "author": ["авторские букеты", "рецепты"],
     "vase": ["вазы", "ваза"],
     "toy": ["игрушки", "игрушк", "медведь", "заяц"],
-    "packaging": ["упаковка", "подарочные коробки", "лента", "коробка", "пакет", "крафт", "открытка", "конверт", "бумага", "сумка"],
+    "gift_box": ["подарочные коробки", "подарочная коробка", "коробка"],
     "candlestick": ["подсвечники", "подсвечник"],
+    "polygraphy": ["полиграфия", "открытка", "открытки", "конверт", "конверты", "бирка", "карточка"],
     "candle": ["свечи", "свеч", "цифра", "фонтан"],
     "flower": ["цветы", "срезка", "зелень", "роза", "хризантема", "питоспорум", "гвоздика", "антирринум", "диантус", "эвкалипт", "гипсофила", "рускус", "амариллис"],
-    "balloon": ["шары", "шар", "сфера", "баблс", "фольга", "бабл"]
+    "balloon": ["шары", "шар", "сфера", "баблс", "фольга", "бабл"],
 }
 
-# В черный список добавлены фейковые/лишние букеты
+# В черный список добавлены фейковые/лишние позиции
 BLACKLIST = ["1 сентября 0101", "хризантемой чико", "сырье", "эклер", "тарталет", "кофе", "сырник", "чиабатта", "багет", "булочк", "круассан", "сосиска", "кремибон", "макарон", "десерт", "напиток"]
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
@@ -58,13 +90,15 @@ def safe_float(value, default=0.0):
     try: return float(text) if text else default
     except ValueError: return default
 
-def normalize_name(name): return re.sub(r"\s+", " ", str(name or "").lower().replace("ё", "е")).strip()
+def normalize_name(name):
+    return re.sub(r"\s+", " ", str(name or "").lower().replace("ё", "е")).strip()
 
 def is_blacklisted(name):
     low = normalize_name(name)
     return any(kw in low for kw in BLACKLIST)
 
-def build_included_index(included): return {(item.get("type"), str(item.get("id"))): item for item in (included or []) if isinstance(item, dict)}
+def build_included_index(included):
+    return {(item.get("type"), str(item.get("id"))): item for item in (included or []) if isinstance(item, dict)}
 
 def resolve_ref(ref, included_index):
     if not ref or not isinstance(ref, dict): return None
@@ -103,7 +137,8 @@ def logo_from_included(row, included_index):
                     if val: return str(val).strip()
     return ""
 
-def env_bool(name): return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "y")
+def env_bool(name):
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "y")
 
 class HttpClient:
     def __init__(self, base_url, label):
@@ -213,10 +248,66 @@ def download_image(url, base_url):
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 def match_category(name, cat_title):
+    norm_cat = normalize_name(cat_title)
+    # 1. Приоритет — точное совпадение названия категории из Posiflora
+    if norm_cat in EXACT_PF_CATEGORIES:
+        return EXACT_PF_CATEGORIES[norm_cat]
+
+    # 2. Поиск по ключевым словам сначала в названии категории
+    if norm_cat:
+        for cat_key, keywords in MS_FOLDER_KEYWORDS.items():
+            if any(kw in norm_cat for kw in keywords):
+                return cat_key
+
+    # 3. Резервный поиск по названию товара + категории
     text_to_check = normalize_name(f"{name} {cat_title}")
     for cat_key, keywords in MS_FOLDER_KEYWORDS.items():
-        if any(kw in text_to_check for kw in keywords): return cat_key
+        if any(kw in text_to_check for kw in keywords):
+            return cat_key
     return None
+
+def resolve_ms_folders(ms, dry_run):
+    folders = ms.list_entities("/entity/productfolder")
+
+    # Находим родительскую папку "Декор" внутри "Каталог"
+    decor_meta = next(
+        (
+            f.get("meta") for f in folders
+            if normalize_name(f.get("name")) == "декор"
+            and "каталог" in normalize_name(f.get("pathName"))
+        ),
+        None
+    )
+
+    folder_meta = {}
+    for cat_key, (target_name, parent_hint) in MS_TARGET_FOLDERS.items():
+        norm_target = normalize_name(target_name)
+        matches = [f for f in folders if normalize_name(f.get("name")) == norm_target]
+
+        chosen = next(
+            (f for f in matches if parent_hint in normalize_name(f.get("pathName"))),
+            None
+        )
+        if not chosen and matches and parent_hint != "декор":
+            chosen = matches[0]
+
+        if chosen:
+            folder_meta[cat_key] = chosen.get("meta")
+        elif parent_hint == "декор" and decor_meta:
+            if not dry_run:
+                created = ms.request(
+                    "POST",
+                    "/entity/productfolder",
+                    json_body={"name": target_name, "productFolder": {"meta": decor_meta}}
+                )
+                folder_meta[cat_key] = created.get("meta")
+                LOG.info(f"МойСклад: автоматически создана подпапка «Декор / {target_name}».")
+            else:
+                LOG.info(f"[DRY_RUN] Создалась бы подпапка «Декор / {target_name}».")
+        else:
+            LOG.warning(f"МойСклад: папка «{target_name}» не найдена!")
+
+    return folder_meta
 
 def fetch_inventory_from_pf(pf, store_id):
     rows, included = pf.paginate("/inventory-items", {"include": "category,logo,images,prices", "page[size]": 100}, MAX_PAGES)
@@ -229,7 +320,7 @@ def fetch_inventory_from_pf(pf, store_id):
         cat_title = str(cat_ref.get("attributes", {}).get("title", "")) if cat_ref else ""
         if is_blacklisted(cat_title): continue
         mapped_cat = match_category(name, cat_title)
-        if not mapped_cat: continue 
+        if not mapped_cat: continue
         res.append({
             "id": str(r.get("id")), "name": name, "price_kopecks": int(round(extract_safe_price(r, attrs, idx) * 100)),
             "image_url": logo_from_included(r, idx), "category": mapped_cat, "qty": pf.get_inventory_qty(str(r.get("id")), store_id)
@@ -248,7 +339,7 @@ def fetch_recipes_from_pf(pf, store_id):
         res.append({
             "id": str(r.get("id")), "name": name, "price_kopecks": int(round(extract_safe_price(r, attrs, idx) * 100)),
             "image_url": logo_from_included(r, idx), "category": match_category(name, cat_title) or "author",
-            "qty": FIXED_RECIPE_QTY  
+            "qty": FIXED_RECIPE_QTY
         })
     LOG.info(f"Posiflora: Получено рецептов - {len(res)} шт. (Остаток у всех зафиксирован на уровне {FIXED_RECIPE_QTY})")
     return res
@@ -266,28 +357,23 @@ def main():
         pf = PosifloraClient(config["POSIFLORA_URL"], config["POSIFLORA_API_KEY"])
         pf_store_id = pf.get_first_store_id()
 
-        folders = ms.list_entities("/entity/productfolder")
-        folder_meta = {}
-        for f in folders:
-            fname = normalize_name(f.get("name"))
-            for cat_key, keywords in MS_FOLDER_KEYWORDS.items():
-                if fname in keywords: folder_meta[cat_key] = f.get("meta"); break
-        
+        folder_meta = resolve_ms_folders(ms, dry_run)
+
         price_types = ms.list_entities("/context/companysettings/pricetype")
         price_meta = next((pt["meta"] for pt in price_types if pt.get("name", "").lower() == "цена продажи"), price_types[0]["meta"])
 
         ms_products = ms.list_entities("/entity/product", {"includeArchived": "false"})
-        
+
         ms_index_by_code = {str(p.get("externalCode")): p for p in ms_products if p.get("externalCode")}
         ms_index_by_name = {normalize_name(p.get("name")): p for p in ms_products}
-        
+
         pf_all = fetch_inventory_from_pf(pf, pf_store_id) + fetch_recipes_from_pf(pf, pf_store_id)
         stats = {"created": 0, "updated": 0, "img_ok": 0, "img_err": 0, "img_no_url": 0}
 
         for b in pf_all:
             target_folder = folder_meta.get(b["category"])
             if not target_folder: continue
-            
+
             existing = ms_index_by_code.get(b["id"])
             if not existing:
                 existing = ms_index_by_name.get(normalize_name(b["name"]))
@@ -297,15 +383,15 @@ def main():
                 if str(existing.get("externalCode")) != str(b["id"]): payload["externalCode"] = b["id"]
                 if existing.get("name") != b["name"]: payload["name"] = b["name"][:255]
                 if target_folder["href"] != existing.get("productFolder", {}).get("meta", {}).get("href", ""): payload["productFolder"] = {"meta": target_folder}
-                
+
                 prices = existing.get("salePrices", [])
                 curr_price = prices[0].get("value", 0) if (prices and isinstance(prices, list)) else 0
                 if curr_price != b["price_kopecks"] and b["price_kopecks"] > 0: payload["salePrices"] = [{"value": b["price_kopecks"], "priceType": {"meta": price_meta}}]
-                
-                if payload and not dry_run: 
+
+                if payload and not dry_run:
                     ms.request("PUT", f"/entity/product/{existing['id']}", json_body=payload)
                     stats["updated"] += 1
-                
+
                 prod_id, has_image = existing["id"], existing.get("images", {}).get("meta", {}).get("size", 0) > 0
                 ms_index_by_code[b["id"]] = existing
             else:
@@ -331,7 +417,7 @@ def main():
 
         stock_resp = ms.request("GET", "/report/stock/bystore/current", params={"filter": f"storeId={config['TARGET_STORE_ID']}"})
         stock_dict = {s.get("assortmentId"): safe_float(s.get("stock")) for s in (stock_resp if isinstance(stock_resp, list) else stock_resp.get("rows", []))}
-        
+
         enters, losses = [], []
         for pf_item in pf_all:
             ms_item = ms_index_by_code.get(pf_item["id"])
