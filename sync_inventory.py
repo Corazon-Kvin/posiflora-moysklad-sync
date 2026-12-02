@@ -24,7 +24,7 @@ MAX_PAGES = 1000
 IMAGE_MAX_SIDE = 1200
 IMAGE_JPEG_QUALITY = 85
 
-# Фиксированный остаток для рецептов (и резервный для услуг, если в Posiflora по ним нет остатка)
+# Фиксированные остатки для рецептов и услуг
 FIXED_RECIPE_QTY = 50.0
 FIXED_SERVICE_QTY = 50.0
 
@@ -78,7 +78,7 @@ MS_FOLDER_KEYWORDS = {
     "candle": ["свечи", "свеч", "цифра", "фонтан"],
     "flower": ["цветы", "срезка", "зелень", "роза", "хризантема", "питоспорум", "гвоздика", "антирринум", "диантус", "эвкалипт", "гипсофила", "рускус", "амариллис"],
     "balloon": ["шары", "шар", "сфера", "баблс", "фольга", "бабл"],
-    "services": ["услуги", "услуга", "доставка"],
+    "services": ["услуги", "услуга", "доставка", "оформление"],
     "packaging": ["упаковка", "упаковк"],
 }
 
@@ -256,17 +256,12 @@ def download_image(url, base_url):
 
 def match_category(name, cat_title):
     norm_cat = normalize_name(cat_title)
-    # 1. Приоритет — точное совпадение названия категории из Posiflora
     if norm_cat in EXACT_PF_CATEGORIES:
         return EXACT_PF_CATEGORIES[norm_cat]
-
-    # 2. Поиск по ключевым словам сначала в названии категории
     if norm_cat:
         for cat_key, keywords in MS_FOLDER_KEYWORDS.items():
             if any(kw in norm_cat for kw in keywords):
                 return cat_key
-
-    # 3. Резервный поиск по названию товара + категории
     text_to_check = normalize_name(f"{name} {cat_title}")
     for cat_key, keywords in MS_FOLDER_KEYWORDS.items():
         if any(kw in text_to_check for kw in keywords):
@@ -275,8 +270,6 @@ def match_category(name, cat_title):
 
 def resolve_ms_folders(ms, dry_run):
     folders = ms.list_entities("/entity/productfolder")
-
-    # Находим родительскую папку "Каталог" внутри "Цветы лакма"
     catalog_meta = next(
         (
             f.get("meta") for f in folders
@@ -291,7 +284,6 @@ def resolve_ms_folders(ms, dry_run):
             None
         )
 
-    # Находим родительскую папку "Декор" внутри "Каталог"
     decor_meta = next(
         (
             f.get("meta") for f in folders
@@ -357,11 +349,7 @@ def fetch_inventory_from_pf(pf, store_id):
 
         item_id = str(r.get("id"))
         if mapped_cat == "services":
-            try:
-                qty = pf.get_inventory_qty(item_id, store_id)
-            except ApiError as exc:
-                LOG.warning(f"Posiflora: не получен остаток для услуги «{name}» ({exc}); ставим {FIXED_SERVICE_QTY}")
-                qty = FIXED_SERVICE_QTY
+            qty = FIXED_SERVICE_QTY
         else:
             qty = pf.get_inventory_qty(item_id, store_id)
 
