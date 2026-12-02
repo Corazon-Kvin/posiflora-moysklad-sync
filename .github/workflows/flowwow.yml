@@ -1,0 +1,38 @@
+name: 4. Sync Flowwow Feed (Онлайн-витрина)
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 * * * *"
+
+permissions:
+  contents: write
+
+jobs:
+  build-feed:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Generate Flowwow XML feed
+        env:
+          POSIFLORA_API_KEY: ${{ secrets.POSIFLORA_API_KEY }}
+          POSIFLORA_URL: ${{ secrets.POSIFLORA_URL }}
+        run: python generate_flowwow_feed.py
+
+      - name: Commit updated feed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add flowwow_feed.xml
+          git diff --staged --quiet || git commit -m "Auto-update Flowwow feed"
+          git push
