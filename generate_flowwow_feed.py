@@ -4,6 +4,7 @@
 # Генератор YML/XML-фида для Flowwow из категории "Онлайн-витрина" Posiflora
 # Цена: +37%, остаток: 1 шт., фото и описание из Posiflora
 
+from collections import Counter
 import logging
 import os
 import re
@@ -100,8 +101,8 @@ def pick_price(attributes):
     if not attributes:
         return 0.0
     for key in (
-        "saleAmount", "trueSaleAmount", "price", "salePrice", "retailPrice",
-        "sellingPrice", "totalAmount", "amount", "value", "basePrice",
+        "saleAmount", "trueSaleAmount", "amount", "price", "salePrice",
+        "retailPrice", "sellingPrice", "totalAmount", "value", "basePrice",
     ):
         val = attributes.get(key)
         if isinstance(val, dict):
@@ -130,7 +131,6 @@ def extract_images(row, included_index, base_url):
     urls = []
     seen = set()
 
-    # 1. Ищем фото в relationships + included
     for rel_name in ("logo", "photos", "bouquetPhotos", "images", "image", "picture", "photo", "files", "file"):
         refs = row.get("relationships", {}).get(rel_name, {}).get("data")
         if not refs:
@@ -150,7 +150,6 @@ def extract_images(row, included_index, base_url):
                         urls.append(full)
                     break
 
-    # 2. Резервный поиск прямой ссылки в attributes
     if not urls:
         attrs = row.get("attributes") or {}
         for k in ("logo", "image", "photo", "file", "fileShop", "fileMedium", "imageUrl", "photoUrl"):
@@ -244,25 +243,22 @@ def is_on_showcase(attrs):
     if status in EXCLUDED_STATUSES:
         return False
 
-    for flag in ("isPublic", "public", "onShowcase", "showcase", "isShowcase"):
-        if flag in attrs and attrs[flag] is not None:
-            return bool(attrs[flag])
-
-    if status and status not in ("demonstration", "showcase", "active", "ready", "new", "available"):
+    qty = safe_float(attrs.get("qty"), 0.0)
+    if qty <= 0:
         return False
 
-    return True
+    # В Posiflora букет на витрине имеет заполненный onWindowAt, флаг public или активный витринный статус
+    if attrs.get("onWindowAt") or attrs.get("public"):
+        return True
+
+    if status in ("demonstration", "demonstrated", "showcase", "window", "on_window", "active", "ready", "new", "available"):
+        return True
+
+    return False
 
 
 def fetch_bouquets_safe(pf):
-    # Подбираем рабочий параметр include, чтобы избежать HTTP 422
-    include_candidates = [
-        "logo,photos",
-        "logo",
-        None,
-    ]
-    last_err = None
-    for inc in include_candidates:
+    for inc in ("logo", None):
         params = {"page[size]": 100}
         if inc:
             params["include"] = inc
@@ -273,17 +269,26 @@ def fetch_bouquets_safe(pf):
         except ApiError as exc:
             if exc.status_code == 422:
                 LOG.warning(f"Posiflora: include={inc} не подошёл (HTTP 422), пробуем следующий вариант...")
-                last_err = exc
                 continue
             raise
-    raise last_err or ApiError("Не удалось загрузить /bouquets из Posiflora")
+    raise ApiError("Не удалось загрузить /bouquets из Posiflora")
 
 
 def fetch_showcase_bouquets(pf, base_url):
     rows, included = fetch_bouquets_safe(pf)
     idx = build_included_index(included)
-    items = []
 
+    # Диагностика по статусам для контроля выборки
+    status_stats = Counter()
+    for r in rows:
+        a = r.get("attributes") or {}
+        st = str(a.get("status") or "none").lower()
+        has_qty = safe_float(a.get("qty"), 0.0) > 0
+        has_win = bool(a.get("onWindowAt"))
+        status_stats[(st, f"qty>0:{has_qty}", f"win:{has_win}")] += 1
+    LOG.info(f"Сводка по /bouquets (топ-10 групп): {status_stats.most_common(10)}")
+
+    items = []
     for r in rows:
         attrs = r.get("attributes") or {}
         if not is_on_showcase(attrs):
@@ -319,13 +324,6 @@ def fetch_showcase_bouquets(pf, base_url):
             "description": re.sub(r"\s+", " ", description).strip(),
             "qty": FIXED_QTY,
         })
-
-    if not items and rows:
-        sample = rows[0].get("attributes") or {}
-        LOG.warning(
-            "После фильтрации осталось 0 букетов. Пример атрибутов первой записи: "
-            f"status={sample.get('status')!r}, keys={list(sample.keys())[:20]}"
-        )
 
     LOG.info(f"Posiflora: отобрано букетов с онлайн-витрины — {len(items)} шт.")
     return items
