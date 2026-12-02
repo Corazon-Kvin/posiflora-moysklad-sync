@@ -2,9 +2,9 @@
 # -*- coding: utf-8 -*-
 
 # Генератор YML/XML-фида для Flowwow из категории "Онлайн-витрина" Posiflora
+# Логика отбора идентична sync_showcase.py (status == "demonstrated")
 # Цена: +37%, остаток: 1 шт., фото и описание из Posiflora
 
-from collections import Counter
 import logging
 import os
 import re
@@ -40,12 +40,6 @@ BROWSER_UA = (
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 )
 
-# Статусы букетов в Posiflora, которые НЕ должны попадать на витрину
-EXCLUDED_STATUSES = {
-    "sold", "written_off", "deleted", "archived",
-    "canceled", "cancelled", "disassembled",
-}
-
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
@@ -55,9 +49,7 @@ LOG = logging.getLogger("flowwow_feed")
 
 
 class ApiError(Exception):
-    def __init__(self, message, status_code=None):
-        super().__init__(message)
-        self.status_code = status_code
+    pass
 
 
 def safe_float(value, default=0.0):
@@ -101,8 +93,9 @@ def pick_price(attributes):
     if not attributes:
         return 0.0
     for key in (
-        "saleAmount", "trueSaleAmount", "amount", "price", "salePrice",
-        "retailPrice", "sellingPrice", "totalAmount", "value", "basePrice",
+        "price", "salePrice", "retailPrice", "sellingPrice", "value",
+        "amount", "saleAmount", "trueSaleAmount", "totalAmount",
+        "maxPrice", "minPrice", "basePrice", "regularPrice",
     ):
         val = attributes.get(key)
         if isinstance(val, dict):
@@ -113,7 +106,7 @@ def pick_price(attributes):
     return 0.0
 
 
-def extract_price(row, attrs, idx):
+def extract_safe_price(row, attrs, idx):
     p = pick_price(attrs)
     if p > 0:
         return p
@@ -131,7 +124,7 @@ def extract_images(row, included_index, base_url):
     urls = []
     seen = set()
 
-    for rel_name in ("logo", "photos", "bouquetPhotos", "images", "image", "picture", "photo", "files", "file"):
+    for rel_name in ("images", "logo", "image", "picture", "photo", "files", "file"):
         refs = row.get("relationships", {}).get(rel_name, {}).get("data")
         if not refs:
             continue
@@ -141,7 +134,10 @@ def extract_images(row, included_index, base_url):
             if not inc:
                 continue
             attrs = inc.get("attributes") or {}
-            for k in ("file", "fileShop", "fileMedium", "url", "originalUrl", "fullUrl", "link", "src", "path", "fileUrl"):
+            for k in (
+                "file", "fileMedium", "fileShop", "url", "originalUrl",
+                "fullUrl", "link", "src", "path", "fileUrl", "fileSmall",
+            ):
                 val = attrs.get(k)
                 if val:
                     full = normalize_url(val, base_url)
@@ -149,16 +145,6 @@ def extract_images(row, included_index, base_url):
                         seen.add(full)
                         urls.append(full)
                     break
-
-    if not urls:
-        attrs = row.get("attributes") or {}
-        for k in ("logo", "image", "photo", "file", "fileShop", "fileMedium", "imageUrl", "photoUrl"):
-            val = attrs.get(k)
-            if isinstance(val, str) and val.strip():
-                full = normalize_url(val, base_url)
-                if full and full not in seen:
-                    seen.add(full)
-                    urls.append(full)
 
     return urls
 
@@ -204,18 +190,12 @@ class PosifloraClient:
 
             if resp.status_code in (429, 502, 503, 504):
                 if attempt >= MAX_RETRIES:
-                    raise ApiError(
-                        f"Posiflora: HTTP {resp.status_code} при {method} {path}: {resp.text[:300]}",
-                        status_code=resp.status_code,
-                    )
+                    raise ApiError(f"Posiflora: HTTP {resp.status_code} при {method} {path}")
                 time.sleep(2 * attempt)
                 continue
 
             if resp.status_code != 200:
-                raise ApiError(
-                    f"Posiflora: HTTP {resp.status_code} при {method} {path}: {resp.text[:300]}",
-                    status_code=resp.status_code,
-                )
+                raise ApiError(f"Posiflora: HTTP {resp.status_code} при {method} {path}: {resp.text[:300]}")
             return resp.json() if resp.content else {}
         return {}
 
@@ -238,86 +218,42 @@ class PosifloraClient:
         return rows, included
 
 
-def is_on_showcase(attrs):
-    status = str(attrs.get("status") or "").strip().lower()
-    if status in EXCLUDED_STATUSES:
-        return False
-
-    qty = safe_float(attrs.get("qty"), 0.0)
-    if qty <= 0:
-        return False
-
-    # В Posiflora букет на витрине имеет заполненный onWindowAt, флаг public или активный витринный статус
-    if attrs.get("onWindowAt") or attrs.get("public"):
-        return True
-
-    if status in ("demonstration", "demonstrated", "showcase", "window", "on_window", "active", "ready", "new", "available"):
-        return True
-
-    return False
-
-
-def fetch_bouquets_safe(pf):
-    for inc in ("logo", None):
-        params = {"page[size]": 100}
-        if inc:
-            params["include"] = inc
-        try:
-            rows, included = pf.paginate("/bouquets", params)
-            LOG.info(f"Posiflora: /bouquets загружен успешно (include={inc}, всего записей: {len(rows)})")
-            return rows, included
-        except ApiError as exc:
-            if exc.status_code == 422:
-                LOG.warning(f"Posiflora: include={inc} не подошёл (HTTP 422), пробуем следующий вариант...")
-                continue
-            raise
-    raise ApiError("Не удалось загрузить /bouquets из Posiflora")
-
-
 def fetch_showcase_bouquets(pf, base_url):
-    rows, included = fetch_bouquets_safe(pf)
+    rows, included = pf.paginate("/bouquets", {"include": "logo,images", "page[size]": 100})
     idx = build_included_index(included)
-
-    # Диагностика по статусам для контроля выборки
-    status_stats = Counter()
-    for r in rows:
-        a = r.get("attributes") or {}
-        st = str(a.get("status") or "none").lower()
-        has_qty = safe_float(a.get("qty"), 0.0) > 0
-        has_win = bool(a.get("onWindowAt"))
-        status_stats[(st, f"qty>0:{has_qty}", f"win:{has_win}")] += 1
-    LOG.info(f"Сводка по /bouquets (топ-10 групп): {status_stats.most_common(10)}")
-
     items = []
+    skipped_no_photo = 0
+
     for r in rows:
         attrs = r.get("attributes") or {}
-        if not is_on_showcase(attrs):
+        status = str(attrs.get("status") or "").strip().lower()
+        if status != "demonstrated":
             continue
 
         bouquet_id = str(r.get("id") or "").strip()
-        raw_title = str(attrs.get("title") or attrs.get("name") or "").strip()
-        doc_no = str(attrs.get("docNo") or attrs.get("number") or "").strip()
-        title = raw_title or (f"Букет {doc_no}" if doc_no else "")
-        if not bouquet_id or not title:
-            continue
+        name = str(attrs.get("title") or attrs.get("name") or "").strip()
+        if not name:
+            doc_no = str(attrs.get("docNo") or "").strip()
+            name = f"Букет {doc_no}" if doc_no else f"Букет {bouquet_id[-4:]}"
 
-        base_price = extract_price(r, attrs, idx)
+        base_price = extract_safe_price(r, attrs, idx)
         if base_price <= 0:
-            LOG.warning(f"Пропуск «{title}» (ID {bouquet_id}): нулевая цена")
+            LOG.warning(f"Пропуск «{name}» (ID {bouquet_id}): нулевая цена")
             continue
 
         images = extract_images(r, idx, base_url)
         if not images:
-            LOG.warning(f"Пропуск «{title}» (ID {bouquet_id}): нет фото (обязательно для Flowwow)")
+            skipped_no_photo += 1
+            LOG.warning(f"Пропуск «{name}» (ID {bouquet_id}): нет фото (обязательно для Flowwow)")
             continue
 
         description = str(attrs.get("description") or attrs.get("comment") or "").strip()
         if not description:
-            description = f"Свежий авторский букет «{title}» с онлайн-витрины {SHOP_NAME}."
+            description = f"Свежий авторский букет «{name}» с онлайн-витрины {SHOP_NAME}."
 
         items.append({
             "id": bouquet_id,
-            "name": title,
+            "name": name,
             "base_price": base_price,
             "price": apply_markup(base_price),
             "images": images,
@@ -325,7 +261,10 @@ def fetch_showcase_bouquets(pf, base_url):
             "qty": FIXED_QTY,
         })
 
-    LOG.info(f"Posiflora: отобрано букетов с онлайн-витрины — {len(items)} шт.")
+    LOG.info(
+        f"Posiflora: отобрано активных букетов (demonstrated) — {len(items)} шт. "
+        f"(пропущено без фото: {skipped_no_photo})"
+    )
     return items
 
 
