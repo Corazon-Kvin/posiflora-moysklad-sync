@@ -40,7 +40,10 @@ BROWSER_UA = (
 )
 
 # Статусы букетов в Posiflora, которые НЕ должны попадать на витрину
-EXCLUDED_STATUSES = {"sold", "written_off", "deleted", "archived", "canceled", "cancelled", "disassembled"}
+EXCLUDED_STATUSES = {
+    "sold", "written_off", "deleted", "archived",
+    "canceled", "cancelled", "disassembled",
+}
 
 logging.basicConfig(
     level=logging.INFO,
@@ -51,7 +54,9 @@ LOG = logging.getLogger("flowwow_feed")
 
 
 class ApiError(Exception):
-    pass
+    def __init__(self, message, status_code=None):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 def safe_float(value, default=0.0):
@@ -124,7 +129,9 @@ def extract_price(row, attrs, idx):
 def extract_images(row, included_index, base_url):
     urls = []
     seen = set()
-    for rel_name in ("logo", "images", "image", "picture", "photo", "files", "file"):
+
+    # 1. Ищем фото в relationships + included
+    for rel_name in ("logo", "photos", "bouquetPhotos", "images", "image", "picture", "photo", "files", "file"):
         refs = row.get("relationships", {}).get(rel_name, {}).get("data")
         if not refs:
             continue
@@ -142,6 +149,18 @@ def extract_images(row, included_index, base_url):
                         seen.add(full)
                         urls.append(full)
                     break
+
+    # 2. Резервный поиск прямой ссылки в attributes
+    if not urls:
+        attrs = row.get("attributes") or {}
+        for k in ("logo", "image", "photo", "file", "fileShop", "fileMedium", "imageUrl", "photoUrl"):
+            val = attrs.get(k)
+            if isinstance(val, str) and val.strip():
+                full = normalize_url(val, base_url)
+                if full and full not in seen:
+                    seen.add(full)
+                    urls.append(full)
+
     return urls
 
 
@@ -186,12 +205,18 @@ class PosifloraClient:
 
             if resp.status_code in (429, 502, 503, 504):
                 if attempt >= MAX_RETRIES:
-                    raise ApiError(f"Posiflora: HTTP {resp.status_code} при {method} {path}")
+                    raise ApiError(
+                        f"Posiflora: HTTP {resp.status_code} при {method} {path}: {resp.text[:300]}",
+                        status_code=resp.status_code,
+                    )
                 time.sleep(2 * attempt)
                 continue
 
             if resp.status_code != 200:
-                raise ApiError(f"Posiflora: HTTP {resp.status_code} при {method} {path}")
+                raise ApiError(
+                    f"Posiflora: HTTP {resp.status_code} при {method} {path}: {resp.text[:300]}",
+                    status_code=resp.status_code,
+                )
             return resp.json() if resp.content else {}
         return {}
 
@@ -219,23 +244,43 @@ def is_on_showcase(attrs):
     if status in EXCLUDED_STATUSES:
         return False
 
-    # Если в Posiflora есть явный флаг витрины — учитываем его
     for flag in ("isPublic", "public", "onShowcase", "showcase", "isShowcase"):
         if flag in attrs and attrs[flag] is not None:
             return bool(attrs[flag])
 
-    # Если статус указан явно и это не витринный/активный статус
     if status and status not in ("demonstration", "showcase", "active", "ready", "new", "available"):
         return False
 
     return True
 
 
+def fetch_bouquets_safe(pf):
+    # Подбираем рабочий параметр include, чтобы избежать HTTP 422
+    include_candidates = [
+        "logo,photos",
+        "logo",
+        None,
+    ]
+    last_err = None
+    for inc in include_candidates:
+        params = {"page[size]": 100}
+        if inc:
+            params["include"] = inc
+        try:
+            rows, included = pf.paginate("/bouquets", params)
+            LOG.info(f"Posiflora: /bouquets загружен успешно (include={inc}, всего записей: {len(rows)})")
+            return rows, included
+        except ApiError as exc:
+            if exc.status_code == 422:
+                LOG.warning(f"Posiflora: include={inc} не подошёл (HTTP 422), пробуем следующий вариант...")
+                last_err = exc
+                continue
+            raise
+    raise last_err or ApiError("Не удалось загрузить /bouquets из Posiflora")
+
+
 def fetch_showcase_bouquets(pf, base_url):
-    rows, included = pf.paginate(
-        "/bouquets",
-        {"include": "logo,images,prices,category", "page[size]": 100},
-    )
+    rows, included = fetch_bouquets_safe(pf)
     idx = build_included_index(included)
     items = []
 
@@ -274,6 +319,13 @@ def fetch_showcase_bouquets(pf, base_url):
             "description": re.sub(r"\s+", " ", description).strip(),
             "qty": FIXED_QTY,
         })
+
+    if not items and rows:
+        sample = rows[0].get("attributes") or {}
+        LOG.warning(
+            "После фильтрации осталось 0 букетов. Пример атрибутов первой записи: "
+            f"status={sample.get('status')!r}, keys={list(sample.keys())[:20]}"
+        )
 
     LOG.info(f"Posiflora: отобрано букетов с онлайн-витрины — {len(items)} шт.")
     return items
