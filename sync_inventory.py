@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 
 # Скрипт 2: ИНВЕНТАРЬ И ОСТАТКИ (sync_inventory.py)
-# Поддержка всех подкатегорий "Декор" (включая Полиграфию), СЕРТИФИКАТОВ и НОВОГО ГОДА
+# Поддержка всех подкатегорий "Декор" (включая Полиграфию), СЕРТИФИКАТОВ, НОВОГО ГОДА, УСЛУГ и УПАКОВКИ
 
 import base64
 import io
@@ -24,8 +24,9 @@ MAX_PAGES = 1000
 IMAGE_MAX_SIDE = 1200
 IMAGE_JPEG_QUALITY = 85
 
-# Фиксированный остаток для всех рецептов (авторских букетов)
+# Фиксированный остаток для рецептов (и резервный для услуг, если в Posiflora по ним нет остатка)
 FIXED_RECIPE_QTY = 50.0
+FIXED_SERVICE_QTY = 50.0
 
 BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 
@@ -43,6 +44,8 @@ EXACT_PF_CATEGORIES = {
     "свечи": "candle",
     "цветы": "flower",
     "шары": "balloon",
+    "услуги": "services",
+    "упаковка": "packaging",
 }
 
 # Целевые папки в МоемСкладе: (точное имя папки, часть пути родительской папки)
@@ -58,6 +61,8 @@ MS_TARGET_FOLDERS = {
     "candle": ("Свечи", "декор"),
     "flower": ("Цветы", "каталог"),
     "balloon": ("Шары", "каталог"),
+    "services": ("Услуги", "каталог"),
+    "packaging": ("Упаковка", "каталог"),
 }
 
 # Ключевые слова для резервного определения категории (если в Posiflora категория не совпала точно)
@@ -73,6 +78,8 @@ MS_FOLDER_KEYWORDS = {
     "candle": ["свечи", "свеч", "цифра", "фонтан"],
     "flower": ["цветы", "срезка", "зелень", "роза", "хризантема", "питоспорум", "гвоздика", "антирринум", "диантус", "эвкалипт", "гипсофила", "рускус", "амариллис"],
     "balloon": ["шары", "шар", "сфера", "баблс", "фольга", "бабл"],
+    "services": ["услуги", "услуга", "доставка"],
+    "packaging": ["упаковка", "упаковк"],
 }
 
 # В черный список добавлены фейковые/лишние позиции
@@ -269,6 +276,21 @@ def match_category(name, cat_title):
 def resolve_ms_folders(ms, dry_run):
     folders = ms.list_entities("/entity/productfolder")
 
+    # Находим родительскую папку "Каталог" внутри "Цветы лакма"
+    catalog_meta = next(
+        (
+            f.get("meta") for f in folders
+            if normalize_name(f.get("name")) == "каталог"
+            and "цветы лакма" in normalize_name(f.get("pathName"))
+        ),
+        None
+    )
+    if not catalog_meta:
+        catalog_meta = next(
+            (f.get("meta") for f in folders if normalize_name(f.get("name")) == "каталог"),
+            None
+        )
+
     # Находим родительскую папку "Декор" внутри "Каталог"
     decor_meta = next(
         (
@@ -288,8 +310,6 @@ def resolve_ms_folders(ms, dry_run):
             (f for f in matches if parent_hint in normalize_name(f.get("pathName"))),
             None
         )
-        if not chosen and matches and parent_hint != "декор":
-            chosen = matches[0]
 
         if chosen:
             folder_meta[cat_key] = chosen.get("meta")
@@ -304,6 +324,19 @@ def resolve_ms_folders(ms, dry_run):
                 LOG.info(f"МойСклад: автоматически создана подпапка «Декор / {target_name}».")
             else:
                 LOG.info(f"[DRY_RUN] Создалась бы подпапка «Декор / {target_name}».")
+        elif parent_hint == "каталог" and catalog_meta:
+            if not dry_run:
+                created = ms.request(
+                    "POST",
+                    "/entity/productfolder",
+                    json_body={"name": target_name, "productFolder": {"meta": catalog_meta}}
+                )
+                folder_meta[cat_key] = created.get("meta")
+                LOG.info(f"МойСклад: автоматически создана папка «Каталог / {target_name}».")
+            else:
+                LOG.info(f"[DRY_RUN] Создалась бы папка «Каталог / {target_name}».")
+        elif matches:
+            folder_meta[cat_key] = matches[0].get("meta")
         else:
             LOG.warning(f"МойСклад: папка «{target_name}» не найдена!")
 
@@ -321,9 +354,20 @@ def fetch_inventory_from_pf(pf, store_id):
         if is_blacklisted(cat_title): continue
         mapped_cat = match_category(name, cat_title)
         if not mapped_cat: continue
+
+        item_id = str(r.get("id"))
+        if mapped_cat == "services":
+            try:
+                qty = pf.get_inventory_qty(item_id, store_id)
+            except ApiError as exc:
+                LOG.warning(f"Posiflora: не получен остаток для услуги «{name}» ({exc}); ставим {FIXED_SERVICE_QTY}")
+                qty = FIXED_SERVICE_QTY
+        else:
+            qty = pf.get_inventory_qty(item_id, store_id)
+
         res.append({
-            "id": str(r.get("id")), "name": name, "price_kopecks": int(round(extract_safe_price(r, attrs, idx) * 100)),
-            "image_url": logo_from_included(r, idx), "category": mapped_cat, "qty": pf.get_inventory_qty(str(r.get("id")), store_id)
+            "id": item_id, "name": name, "price_kopecks": int(round(extract_safe_price(r, attrs, idx) * 100)),
+            "image_url": logo_from_included(r, idx), "category": mapped_cat, "qty": qty
         })
     return res
 
