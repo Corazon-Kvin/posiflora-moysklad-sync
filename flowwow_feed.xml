@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<yml_catalog date="2026-12-10 19:04">
+<yml_catalog date="2026-12-11 09:55">
   <shop>
     <name>Лакма Цветы</name>
     <company>Лакма Цветы</company>
@@ -76,7 +76,7 @@
       </offer>
       <offer id="2be36ace-134d-4b1b-8dec-e9e51d2832dd" available="true">
         <name>Букет 1003</name>
-        <price>11230</price>
+        <price>13020</price>
         <currencyId>RUB</currencyId>
         <categoryId>1</categoryId>
         <picture>https://cdn.posiflora.online/50156/images/c/77b3ae2f04034b0df9d72ad11db75417bb2aab81.jpg</picture>
@@ -92,6 +92,15 @@
         <description>Свежий авторский букет «Букет 0901» с онлайн-витрины Лакма Цветы.</description>
         <qty>1</qty>
       </offer>
+      <offer id="4c7292ba-4517-44c9-90a3-d5d0447f751c" available="true">
+        <name>Букет 1102</name>
+        <price>9430</price>
+        <currencyId>RUB</currencyId>
+        <categoryId>1</categoryId>
+        <picture>https://cdn.posiflora.online/50156/images/z/7fb334b26c483186c6a7ebc688b8b915258c9421.jpg</picture>
+        <description>Свежий авторский букет «Букет 1102» с онлайн-витрины Лакма Цветы.</description>
+        <qty>1</qty>
+      </offer>
       <offer id="4e3a509a-8843-478a-a6d9-8b940d068d3c" available="true">
         <name>Букет 2842</name>
         <price>3660</price>
@@ -99,6 +108,15 @@
         <categoryId>1</categoryId>
         <picture>https://cdn.posiflora.online/50156/images/c/97a07693514be4d6af322e3e89b9d2ead044eed4.jpg</picture>
         <description>Свежий авторский букет «Букет 2842» с онлайн-витрины Лакма Цветы.</description>
+        <qty>1</qty>
+      </offer>
+      <offer id="516003db-59d9-4565-991c-f6cf6a995611" available="true">
+        <name>Букет 1101</name>
+        <price>10620</price>
+        <currencyId>RUB</currencyId>
+        <categoryId>1</categoryId>
+        <picture>https://cdn.posiflora.online/50156/images/a/095dcc3e7412702a4e4b34d569e76c524b34d4f8.jpg</picture>
+        <description>Свежий авторский букет «Букет 1101» с онлайн-витрины Лакма Цветы.</description>
         <qty>1</qty>
       </offer>
       <offer id="531154b2-7bd5-4ded-b48e-b69679c3e7cd" available="true">
@@ -137,6 +155,15 @@
         <description>Свежий авторский букет «Букет 1007» с онлайн-витрины Лакма Цветы.</description>
         <qty>1</qty>
       </offer>
+      <offer id="72ec2c70-6e59-4df9-a377-61f577b31820" available="true">
+        <name>Букет 1103</name>
+        <price>9520</price>
+        <currencyId>RUB</currencyId>
+        <categoryId>1</categoryId>
+        <picture>https://cdn.posiflora.online/50156/images/a/ee53112046ffbf44f13bcfe0df75a44cd5cf1492.jpg</picture>
+        <description>Свежий авторский букет «Букет 1103» с онлайн-витрины Лакма Цветы.</description>
+        <qty>1</qty>
+      </offer>
       <offer id="7331d6b9-092f-422a-9943-83ea62382bea" available="true">
         <name>Букет 0803</name>
         <price>8210</price>
@@ -157,7 +184,7 @@
       </offer>
       <offer id="851315df-769f-4009-b5d3-23f3555087ca" available="true">
         <name>Букет 0605</name>
-        <price>5920</price>
+        <price>6600</price>
         <currencyId>RUB</currencyId>
         <categoryId>1</categoryId>
         <picture>https://cdn.posiflora.online/50156/images/y/43688fb8c2443f8d92a8f5778ab718f8b146618e.jpg</picture>
@@ -175,7 +202,7 @@
       </offer>
       <offer id="95c78b5e-812e-45fe-b7c4-64defef15a6d" available="true">
         <name>Букет 0603</name>
-        <price>10000</price>
+        <price>9490</price>
         <currencyId>RUB</currencyId>
         <categoryId>1</categoryId>
         <picture>https://cdn.posiflora.online/50156/images/y/bdb2d6f030d05794d46c0dbb4a58304e659901ed.jpg</picture>
@@ -211,7 +238,7 @@
       </offer>
       <offer id="b6152870-b032-4d2f-a61b-5adf06fb73aa" available="true">
         <name>Букет 0701</name>
-        <price>5920</price>
+        <price>6600</price>
         <currencyId>RUB</currencyId>
         <categoryId>1</categoryId>
         <picture>https://cdn.posiflora.online/50156/images/z/c323c20288c80985d27cc648752c88062cde9cd5.jpg</picture>
@@ -225,15 +252,6 @@
         <categoryId>1</categoryId>
         <picture>https://cdn.posiflora.online/50156/images/b/fb73ee9c438831a12941bfe496ff502570ffdb47.jpg</picture>
         <description>Свежий авторский букет «Букет 0404» с онлайн-витрины Лакма Цветы.</description>
-        <qty>1</qty>
-      </offer>
-      <offer id="c16a81ab-96b2-493f-99a3-5f3f6e4f73d1" available="true">
-        <name>Букет 2802</name>
-        <price>16590</price>
-        <currencyId>RUB</currencyId>
-        <categoryId>1</categoryId>
-        <picture>https://cdn.posiflora.online/50156/images/x/519961b58da56ed1032557ed936dc563584dfe41.jpg</picture>
-        <description>Свежий авторский букет «Букет 2802» с онлайн-витрины Лакма Цветы.</description>
         <qty>1</qty>
       </offer>
       <offer id="c248c9a8-0ecf-45d6-ae47-a97909abf231" available="true">
