@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<yml_catalog date="2026-12-20 14:58">
+<yml_catalog date="2026-12-20 19:05">
   <shop>
     <name>Лакма Цветы</name>
     <company>Лакма Цветы</company>
@@ -146,13 +146,13 @@
         <description>Свежий авторский букет «Букет 1804» с онлайн-витрины Лакма Цветы.</description>
         <qty>1</qty>
       </offer>
-      <offer id="cfb853c8-6ea6-499b-9a65-0e6ba3492cd9" available="true">
-        <name>Букет 1702</name>
-        <price>3150</price>
+      <offer id="d9a18dab-b5a8-4523-ad64-73421a60f292" available="true">
+        <name>Букет 2002</name>
+        <price>9300</price>
         <currencyId>RUB</currencyId>
         <categoryId>1</categoryId>
-        <picture>https://cdn.posiflora.online/50156/images/y/924059c8350a71baac0347bc92db766d4ab8f0e6.jpg</picture>
-        <description>Свежий авторский букет «Букет 1702» с онлайн-витрины Лакма Цветы.</description>
+        <picture>https://cdn.posiflora.online/50156/images/y/c60eec65bc937be23d5768e834ae479e6763c44c.jpg</picture>
+        <description>Свежий авторский букет «Букет 2002» с онлайн-витрины Лакма Цветы.</description>
         <qty>1</qty>
       </offer>
       <offer id="dcb34544-d935-4bd5-865b-3b78074b0f13" available="true">
@@ -171,6 +171,15 @@
         <categoryId>1</categoryId>
         <picture>https://cdn.posiflora.online/50156/images/b/11edbb03617372e7655443f97029b6a4398e1eee.jpg</picture>
         <description>Свежий авторский букет «Букет 1208» с онлайн-витрины Лакма Цветы.</description>
+        <qty>1</qty>
+      </offer>
+      <offer id="e8b82ad4-b6db-4f46-b83d-656a2c998500" available="true">
+        <name>Букет 2004</name>
+        <price>7700</price>
+        <currencyId>RUB</currencyId>
+        <categoryId>1</categoryId>
+        <picture>https://cdn.posiflora.online/50156/images/y/6e10ab21c98fe8738b25f8e0bc244adfcd668a61.jpg</picture>
+        <description>Свежий авторский букет «Букет 2004» с онлайн-витрины Лакма Цветы.</description>
         <qty>1</qty>
       </offer>
       <offer id="e90d71f9-c05f-4cb1-9e46-6873c13662bd" available="true">
